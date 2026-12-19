@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Work Hub</title>
+<style>
+  :root{
+    --bg:#0f1115; --card:#171a21; --card2:#1e222b;
+    --text:#e8eaed; --muted:#9aa0a6; --accent:#5b8cff;
+    --border:#262a33; --danger:#ff5c5c;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+    background:var(--bg); color:var(--text); min-height:100vh;
+  }
+  header{
+    padding:28px 24px 10px; max-width:1100px; margin:0 auto;
+  }
+  h1{margin:0 0 4px; font-size:26px; letter-spacing:.2px}
+  .sub{color:var(--muted); font-size:14px}
+  .toolbar{
+    display:flex; gap:10px; flex-wrap:wrap; margin:18px 0 8px;
+  }
+  input, select, button{
+    font:inherit; border-radius:10px; border:1px solid var(--border);
+    background:var(--card); color:var(--text); padding:10px 12px;
+  }
+  input:focus, select:focus{outline:none; border-color:var(--accent)}
+  #search{flex:1; min-width:220px}
+  button{cursor:pointer; transition:.15s}
+  button:hover{background:var(--card2)}
+  .primary{background:var(--accent); border-color:var(--accent); color:#fff}
+  .primary:hover{background:#4a7ae8}
+  main{max-width:1100px; margin:0 auto; padding:10px 24px 60px}
+  .grid{
+    display:grid; gap:14px;
+    grid-template-columns:repeat(auto-fill,minmax(260px,1fr));
+    margin-top:14px;
+  }
+  .card{
+    background:var(--card); border:1px solid var(--border);
+    border-radius:14px; padding:14px; display:flex; flex-direction:column; gap:8px;
+    transition:.15s;
+  }
+  .card:hover{border-color:#3a4150; transform:translateY(-1px)}
+  .card .top{display:flex; justify-content:space-between; align-items:flex-start; gap:8px}
+  .title{font-weight:600; font-size:15px; line-height:1.3; word-break:break-word}
+  .url{color:var(--muted); font-size:12px; word-break:break-all}
+  .cat{
+    font-size:11px; padding:3px 8px; border-radius:999px;
+    background:var(--card2); color:var(--muted); border:1px solid var(--border);
+    white-space:nowrap;
+  }
+  .actions{display:flex; gap:6px; margin-top:6px; flex-wrap:wrap}
+  .actions button, .actions a{
+    font-size:12px; padding:6px 10px; border-radius:8px;
+    border:1px solid var(--border); background:var(--card2);
+    color:var(--text); text-decoration:none; cursor:pointer;
+  }
+  .actions a:hover, .actions button:hover{background:#2a2f3a}
+  .open{background:var(--accent)!important; border-color:var(--accent)!important; color:#fff!important}
+  .del{color:var(--danger)}
+  .empty{color:var(--muted); text-align:center; padding:40px 10px}
+  /* modal */
+  .overlay{
+    position:fixed; inset:0; background:rgba(0,0,0,.55);
+    display:none; align-items:center; justify-content:center; padding:20px; z-index:50;
+  }
+  .overlay.show{display:flex}
+  .modal{
+    background:var(--card); border:1px solid var(--border);
+    border-radius:16px; padding:20px; width:100%; max-width:440px;
+  }
+  .modal h2{margin:0 0 14px; font-size:18px}
+  .modal label{display:block; font-size:12px; color:var(--muted); margin:10px 0 4px}
+  .modal input, .modal select{width:100%}
+  .modal .row{display:flex; gap:10px; margin-top:16px; justify-content:flex-end}
+  footer{max-width:1100px; margin:0 auto; padding:0 24px 30px; color:var(--muted); font-size:12px; display:flex; gap:10px; flex-wrap:wrap}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Work Hub</h1>
+  <div class="sub">All your work links in one place.</div>
+
+  <div class="toolbar">
+    <input id="search" placeholder="Search links..." />
+    <select id="filter">
+      <option value="">All categories</option>
+    </select>
+    <button class="primary" id="addBtn">+ Add link</button>
+    <button id="exportBtn">Export</button>
+    <button id="importBtn">Import</button>
+    <input type="file" id="fileInput" accept=".json" hidden />
+  </div>
+</header>
+
+<main>
+  <div id="grid" class="grid"></div>
+  <div id="empty" class="empty" style="display:none">No links yet. Click “+ Add link”.</div>
+</main>
+
+<footer>
+  <span>Saved in your browser (localStorage). Use Export to back up.</span>
+</footer>
+
+<!-- Add/Edit Modal -->
+<div class="overlay" id="overlay">
+  <div class="modal">
+    <h2 id="modalTitle">Add link</h2>
+    <label>Title</label>
+    <input id="fTitle" placeholder="e.g. Client Dashboard" />
+    <label>URL</label>
+    <input id="fUrl" placeholder="https://..." />
+    <label>Category</label>
+    <input id="fCat" placeholder="Work, Clients, Reports..." list="catList" />
+    <datalist id="catList"></datalist>
+    <div class="row">
+      <button id="cancelBtn">Cancel</button>
+      <button class="primary" id="saveBtn">Save</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const KEY = 'workhub_links_v1';
+  const $ = id => document.getElementById(id);
+
+  let links = load();
+  let editingId = null;
+
+  function load(){
+    try { return JSON.parse(localStorage.getItem(KEY)) || []; }
+    catch { return []; }
+  }
+  function save(){
+    localStorage.setItem(KEY, JSON.stringify(links));
+  }
+
+  function render(){
+    const q = $('search').value.trim().toLowerCase();
+    const cat = $('filter').value;
+
+    // categories dropdown
+    const cats = [...new Set(links.map(l => l.category).filter(Boolean))].sort();
+    const filter = $('filter');
+    const current = filter.value;
+    filter.innerHTML = '<option value="">All categories</option>' +
+      cats.map(c => <option value="${esc(c)}">${esc(c)}</option>).join('');
+    filter.value = current;
+
+    $('catList').innerHTML = cats.map(c => <option value="${esc(c)}">).join('');
+
+    const list = links.filter(l => {
+      const matchQ = !q || (l.title + ' ' + l.url + ' ' + (l.category||'')).toLowerCase().includes(q);
+      const matchC = !cat || l.category === cat;
+      return matchQ && matchC;
+    });
+
+    const grid = $('grid');
+    grid.innerHTML = list.map(l => `
+      <div class="card">
+        <div class="top">
+          <div class="title">${esc(l.title)}</div>
+          ${l.category ? <span class="cat">${esc(l.category)}</span> : ''}
+        </div>
+        <div class="url">${esc(l.url)}</div>
+        <div class="actions">
+          <a class="open" href="${esc(l.url)}" target="_blank" rel="noopener">Open</a>
+          <button onclick="copyLink('${l.id}')">Copy</button>
+          <button onclick="editLink('${l.id}')">Edit</button>
+          <button class="del" onclick="deleteLink('${l.id}')">Delete</button>
+        </div>
+      </div>
+    `).join('');
+
+    $('empty').style.display = list.length ? 'none' : 'block';
+  }
+
+  function esc(s){
+    return String(s ?? '').replace(/[&<>"']/g, m => ({
+      '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+    }[m]));
+  }
+
+  function openModal(link){
+    editingId = link ? link.id : null;
+    $('modalTitle').textContent = link ? 'Edit link' : 'Add link';
+    $('fTitle').value = link ? link.title : '';
+    $('fUrl').value = link ? link.url : '';
+    $('fCat').value = link ? (link.category || '') : '';
+    $('overlay').classList.add('show');
+    $('fTitle').focus();
+  }
+  function closeModal(){
+    $('overlay').classList.remove('show');
+    editingId = null;
+  }
+
+  $('addBtn').onclick = () => openModal();
+  $('cancelBtn').onclick = closeModal;
+  $('overlay').onclick = e => { if (e.target === $('overlay')) closeModal(); };
+
+  $('saveBtn').onclick = () => {
+    const title = $('fTitle').value.trim();
+    let url = $('fUrl').value.trim();
+    const category = $('fCat').value.trim();
+
+    if (!title || !url) { alert('Title and URL are required'); return; }
+    if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+
+    if (editingId){
+      const l = links.find(x => x.id === editingId);
+      if (l){ l.title = title; l.url = url; l.category = category; }
+    } else {
+      links.push({
+        id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+        title, url, category
+      });
+    }
+    save(); render(); closeModal();
+  };
+
+  window.editLink = id => {
+    const l = links.find(x => x.id === id);
+    if (l) openModal(l);
+  };
+  window.deleteLink = id => {
+    if (!confirm('Delete this link?')) return;
+    links = links.filter(x => x.id !== id);
+    save(); render();
+  };
+  window.copyLink = id => {
+    const l = links.find(x => x.id === id);
+    if (!l) return;
+    navigator.clipboard.writeText(l.url).then(() => {
+      const btn = event.target;
+      const old = btn.textContent;
+      btn.textContent = 'Copied';
+      setTimeout(() => btn.textContent = old, 1200);
+    });
+  };
+
+  $('search').oninput = render;
+  $('filter').onchange = render;
+
+  $('exportBtn').onclick = () => {
+    const blob = new Blob([JSON.stringify(links, null, 2)], {type:'application/json'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'workhub-links.json';
+    a.click();
+  };
+  $('importBtn').onclick = () => $('fileInput').click();
+  $('fileInput').onchange = e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(reader.result);
+        if (!Array.isArray(data)) throw new Error('bad file');
+        links = data.map(l => ({
+          id: l.id || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()+Math.random())),
+          title: l.title || 'Untitled',
+          url: l.url || '',
+          category: l.category || ''
+        }));
+        save(); render();
+      } catch { alert('Invalid JSON file'); }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  render();
+</script>
+</body>
+</html>
